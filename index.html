@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sổ Chi Tiêu — Telegram & Google Sheets</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <!-- MÀN HÌNH ĐĂNG NHẬP / CẤU HÌNH -->
+  <div id="auth-screen" class="auth-overlay">
+    <div class="auth-card">
+      <div class="auth-logo">💸</div>
+      <h1>Sổ Chi Tiêu</h1>
+      <p class="auth-subtitle">Đồng bộ tự động từ Telegram & Google Sheets</p>
+
+      <form id="auth-form" class="auth-form">
+        <div class="form-group">
+          <label for="auth-api-url">URL Google Apps Script</label>
+          <input
+            type="url"
+            id="auth-api-url"
+            placeholder="https://script.google.com/macros/s/.../exec"
+            required
+          />
+          <small class="hint">Dán link Web App sau khi triển khai Apps Script.</small>
+        </div>
+
+        <div class="form-group">
+          <label for="auth-pin">Mã PIN bảo mật</label>
+          <input
+            type="password"
+            id="auth-pin"
+            placeholder="Nhập mã PIN (mặc định: 1234)"
+            inputmode="numeric"
+            required
+          />
+        </div>
+
+        <div id="auth-error" class="error-banner hidden"></div>
+
+        <button type="submit" id="auth-submit-btn" class="btn btn-primary btn-full">
+          Mở khóa & Đồng bộ
+        </button>
+      </form>
+
+      <div class="auth-divider"><span>hoặc</span></div>
+
+      <button type="button" id="demo-mode-btn" class="btn btn-secondary btn-full">
+        Xem thử chế độ Demo (không cần kết nối)
+      </button>
+    </div>
+  </div>
+
+  <!-- ỨNG DỤNG CHÍNH -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand-icon">💸</span>
+        <div>
+          <h2 class="brand-title">Sổ Chi Tiêu</h2>
+          <span id="connection-badge" class="badge badge-live">Đã kết nối Sheet</span>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <div class="month-picker">
+          <button type="button" id="prev-month-btn" class="icon-btn" title="Tháng trước">◀</button>
+          <span id="current-month-label" class="month-label">Tháng 01/2027</span>
+          <button type="button" id="next-month-btn" class="icon-btn" title="Tháng sau">▶</button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button type="button" id="refresh-btn" class="btn btn-ghost" title="Đồng bộ lại dữ liệu">
+          🔄 <span class="hide-mobile">Đồng bộ</span>
+        </button>
+        <button type="button" id="add-expense-btn" class="btn btn-primary">
+          + <span class="hide-mobile">Thêm chi</span>
+        </button>
+        <button type="button" id="settings-btn" class="icon-btn" title="Cài đặt">⚙️</button>
+        <button type="button" id="lock-btn" class="icon-btn" title="Khóa ứng dụng">🔒</button>
+      </div>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <nav class="nav-tabs">
+      <button type="button" class="nav-tab active" data-tab="dashboard">📊 Tổng quan</button>
+      <button type="button" class="nav-tab" data-tab="transactions">🧾 Giao dịch</button>
+      <button type="button" class="nav-tab" data-tab="categories">🏷️ Danh mục & Từ khóa</button>
+    </nav>
+
+    <main class="main-content">
+      <!-- TAB 1: TỔNG QUAN -->
+      <section id="tab-dashboard" class="tab-panel active">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Tổng chi tháng này</div>
+            <div id="kpi-month-total" class="kpi-value">0đ</div>
+            <div id="kpi-month-count" class="kpi-sub">0 giao dịch</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Chi hôm nay</div>
+            <div id="kpi-today-total" class="kpi-value">0đ</div>
+            <div id="kpi-today-count" class="kpi-sub">0 giao dịch</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Trung bình / ngày</div>
+            <div id="kpi-daily-avg" class="kpi-value">0đ</div>
+            <div class="kpi-sub">Tính trên số ngày có chi</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Danh mục chi nhiều nhất</div>
+            <div id="kpi-top-cat" class="kpi-value kpi-value-sm">—</div>
+            <div id="kpi-top-cat-amt" class="kpi-sub">0đ</div>
+          </div>
+        </div>
+
+        <div class="charts-grid">
+          <div class="card chart-card">
+            <div class="card-header">
+              <h3>Tỷ trọng theo danh mục</h3>
+            </div>
+            <div class="chart-wrap">
+              <canvas id="category-chart"></canvas>
+            </div>
+            <div id="category-legend-list" class="category-breakdown"></div>
+          </div>
+
+          <div class="card chart-card">
+            <div class="card-header">
+              <h3>Chi tiêu theo ngày</h3>
+            </div>
+            <div class="chart-wrap chart-wrap-bar">
+              <canvas id="daily-chart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>Giao dịch gần đây</h3>
+            <button type="button" class="btn btn-ghost btn-sm" id="view-all-tx-btn">Xem tất cả →</button>
+          </div>
+          <div id="recent-tx-list" class="tx-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: GIAO DỊCH -->
+      <section id="tab-transactions" class="tab-panel">
+        <div class="card">
+          <div class="toolbar">
+            <input
+              type="search"
+              id="tx-search"
+              class="input-control"
+              placeholder="Tìm theo tên món, ghi chú..."
+            />
+            <select id="tx-category-filter" class="input-control">
+              <option value="">Tất cả danh mục</option>
+            </select>
+            <select id="tx-source-filter" class="input-control">
+              <option value="">Tất cả nguồn</option>
+              <option value="Telegram">Telegram</option>
+              <option value="Web">Web</option>
+            </select>
+          </div>
+
+          <div class="tx-summary-bar">
+            <span id="tx-filter-count">0 giao dịch</span>
+            <strong id="tx-filter-total">Tổng: 0đ</strong>
+          </div>
+
+          <div class="table-responsive">
+            <table class="tx-table">
+              <thead>
+                <tr>
+                  <th>Ngày</th>
+                  <th>Món chi</th>
+                  <th>Danh mục</th>
+                  <th>Nguồn</th>
+                  <th class="text-right">Số tiền</th>
+                  <th class="text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="tx-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: DANH MỤC & TỪ KHÓA -->
+      <section id="tab-categories" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>Danh mục & Từ khóa tự động phân loại</h3>
+              <p class="card-sub">
+                Khi bạn nhắn Telegram (vd: <code>xăng 100k, rau 20k</code>), hệ thống sẽ dựa vào các từ khóa này để tự xếp vào danh mục tương ứng.
+              </p>
+            </div>
+            <button type="button" id="add-category-btn" class="btn btn-primary">+ Thêm danh mục</button>
+          </div>
+
+          <div id="categories-grid" class="categories-grid"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL THÊM / SỬA GIAO DỊCH -->
+  <div id="expense-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="expense-modal-title">Thêm khoản chi</h3>
+        <button type="button" class="icon-btn modal-close" data-close="expense-modal">✕</button>
+      </div>
+      <form id="expense-form" class="modal-body">
+        <input type="hidden" id="exp-id" />
+        <div class="form-group">
+          <label for="exp-item">Món chi / Nội dung</label>
+          <input type="text" id="exp-item" placeholder="VD: Đổ xăng, Mua rau, Cơm trưa..." required />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="exp-amount">Số tiền (VNĐ)</label>
+            <input type="number" id="exp-amount" min="0" step="1000" placeholder="100000" required />
+          </div>
+          <div class="form-group">
+            <label for="exp-date">Ngày</label>
+            <input type="date" id="exp-date" required />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="exp-category">Danh mục</label>
+          <select id="exp-category" required></select>
+        </div>
+        <div class="form-group">
+          <label for="exp-note">Ghi chú (tùy chọn)</label>
+          <input type="text" id="exp-note" placeholder="Ghi chú thêm..." />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary modal-close" data-close="expense-modal">Hủy</button>
+          <button type="submit" id="exp-save-btn" class="btn btn-primary">Lưu giao dịch</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL THÊM / SỬA DANH MỤC -->
+  <div id="category-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="category-modal-title">Thêm danh mục</h3>
+        <button type="button" class="icon-btn modal-close" data-close="category-modal">✕</button>
+      </div>
+      <form id="category-form" class="modal-body">
+        <input type="hidden" id="cat-index" />
+        <div class="form-row">
+          <div class="form-group">
+            <label for="cat-name">Tên danh mục</label>
+            <input type="text" id="cat-name" placeholder="VD: Cà phê" required />
+          </div>
+          <div class="form-group">
+            <label for="cat-icon">Icon (Emoji)</label>
+            <input type="text" id="cat-icon" placeholder="☕" maxlength="4" required />
+          </div>
+          <div class="form-group">
+            <label for="cat-color">Màu sắc</label>
+            <input type="color" id="cat-color" value="#3b82f6" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="cat-keywords">Từ khóa nhận diện (cách nhau bởi dấu phẩy)</label>
+          <textarea id="cat-keywords" rows="3" placeholder="VD: cafe, cà phê, trà sữa, highland, phúc long"></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary modal-close" data-close="category-modal">Hủy</button>
+          <button type="submit" class="btn btn-primary">Lưu danh mục</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL CÀI ĐẶT & HƯỚNG DẪN TELEGRAM -->
+  <div id="settings-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Cài đặt & Cú pháp Telegram</h3>
+        <button type="button" class="icon-btn modal-close" data-close="settings-modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="info-box">
+          <h4>💬 Cú pháp nhắn tin Telegram</h4>
+          <ul>
+            <li>Nhập 1 món: <code>xăng 100k</code> hoặc <code>cơm 45000</code></li>
+            <li>Nhập nhiều món: <code>xăng 100k, rau 20k, cafe 35k</code></li>
+            <li>Số tiền lớn/lẻ: <code>tiền nhà 3tr5</code>, <code>bún 35.5k</code></li>
+            <li>Lệnh nhanh: <code>/homnay</code>, <code>/thang</code>, <code>/xoa</code></li>
+          </ul>
+        </div>
+        <div class="form-group" style="margin-top: 16px;">
+          <label for="settings-api-url">URL Google Apps Script hiện tại</label>
+          <input type="url" id="settings-api-url" placeholder="https://script.google.com/macros/s/.../exec" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="logout-btn" class="btn btn-danger-outline">Đăng xuất / Đổi PIN</button>
+          <button type="button" id="save-settings-btn" class="btn btn-primary">Lưu URL</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST THÔNG BÁO -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
